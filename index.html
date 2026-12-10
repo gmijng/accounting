@@ -302,15 +302,32 @@ function exportJSON(){
 }
 function exportCSV(){
   let csv='日期,类型,分类,付款方式,金额,备注\n';
-  records.forEach(r=>csv+=`${r.date},${r.type==='expense'?'支出':'收入'},${r.category},${r.payment||''},${r.amount},${(r.note||'').replace(/,/g,'，')}\n`);
+  const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+  records.forEach(r=>csv+=[r.date,r.type==='expense'?'支出':'收入',r.category,r.payment||'',r.amount,r.note||''].map(cell).join(',')+'\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));
   a.download='记账本.csv';a.click();
 }
 function parseDate(s){
   s=String(s).trim();
   const m=s.match(/(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})/);
-  if(m)return `${m[1]}-${String(m[2]).padStart(2,'0')}-${String(m[3]).padStart(2,'0')}`;
-  return new Date().toLocaleDateString('sv-SE');
+  if(!m)return '';
+  const y=Number(m[1]),mo=Number(m[2]),d=Number(m[3]);
+  const check=new Date(Date.UTC(y,mo-1,d));
+  if(check.getUTCFullYear()!==y||check.getUTCMonth()!==mo-1||check.getUTCDate()!==d)return '';
+  return `${m[1]}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+}
+function parseCSV(text){
+  const rows=[];let row=[],cell='',quoted=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(quoted){if(ch==='"'&&text[i+1]==='"'){cell+='"';i++}else if(ch==='"')quoted=false;else cell+=ch}
+    else if(ch==='"'&&cell==='')quoted=true;
+    else if(ch===','){row.push(cell);cell=''}
+    else if(ch==='\n'){row.push(cell.replace(/\r$/,''));rows.push(row);row=[];cell=''}
+    else cell+=ch;
+  }
+  if(cell!==''||row.length){row.push(cell.replace(/\r$/,''));rows.push(row)}
+  return rows;
 }
 function importData(){
   const f=document.getElementById('importFile').files[0];if(!f){toast('请先选择文件');return}
@@ -323,10 +340,11 @@ function importData(){
         const data=JSON.parse(text);
         if(Array.isArray(data)){
           data.forEach(r=>{
-            if(r.date&&r.amount&&r.type){
+            const amount=Number(r?.amount),date=parseDate(r?.date);
+            if(date&&Number.isFinite(amount)&&amount>0&&(r.type==='income'||r.type==='expense')){
               records.push({id:Date.now().toString()+Math.random().toString(36).slice(2,6),
-                type:r.type,amount:parseFloat(r.amount),category:r.category||'其他',
-                date:parseDate(r.date),payment:r.payment||'其他',note:r.note||''});
+                type:r.type,amount,category:String(r.category||'其他'),
+                date,payment:String(r.payment||'其他'),note:String(r.note||'')});
               added++;
             }
           });
@@ -334,24 +352,24 @@ function importData(){
       }catch(err){toast('JSON解析失败');return}
     }else{
       // CSV：找表头
-      const lines=text.replace(/^\ufeff/,'').split(/\r?\n/);
+      const rows=parseCSV(text.replace(/^\ufeff/,''));
       let start=0,header=[];
-      for(let i=0;i<Math.min(10,lines.length);i++){
-        const cells=lines[i].split(',').map(x=>x.trim());
+      for(let i=0;i<Math.min(10,rows.length);i++){
+        const cells=rows[i].map(x=>x.trim());
         if((cells.join('').includes('日期')||cells.join('').includes('时间'))&&(cells.join('').includes('金额'))){
           start=i+1;header=cells;break;
         }
       }
       const col=(...kws)=>{for(let i=0;i<header.length;i++)for(const k of kws)if(header[i].includes(k))return i;return null};
       const iDate=col('日期','时间'),iType=col('收支','类型'),iAmt=col('金额'),iCat=col('分类'),iPay=col('付款','支付','账户'),iNote=col('备注','说明');
-      for(let i=start;i<lines.length;i++){
-        const cells=lines[i].split(',').map(x=>x.trim());if(cells.length<2)continue;
+      for(let i=start;i<rows.length;i++){
+        const cells=rows[i].map(x=>x.trim());if(cells.length<2)continue;
         const get=idx=>idx!==null&&cells[idx]!==undefined?cells[idx]:'';
-        const amt=parseFloat(get(iAmt).replace(/[¥￥,]/g,''));if(!amt||amt<=0)continue;
+        const amt=Number(get(iAmt).replace(/[¥￥,]/g,'')),date=parseDate(get(iDate)||cells[0]);if(!Number.isFinite(amt)||amt<=0||!date)continue;
         const t=get(iType).includes('收入')?'income':'expense';
         let pay=get(iPay);if(!PAY_METHODS.includes(pay))pay=PAY_METHODS.find(p=>cells.join('').includes(p))||'其他';
         records.push({id:Date.now().toString()+Math.random().toString(36).slice(2,6),type:t,amount:amt,
-          category:get(iCat)||'其他',date:parseDate(get(iDate)||cells[0]),payment:pay,note:get(iNote)});
+          category:get(iCat)||'其他',date,payment:pay,note:get(iNote)});
         added++;
       }
     }
