@@ -42,7 +42,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .rec .s{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rec .amt{font-size:16px;font-weight:600;white-space:nowrap}
 .rec .amt.e{color:var(--red)} .rec .amt.i{color:var(--green)}
-.rec .del{position:absolute;right:-70px;top:0;bottom:0;width:70px;background:#e45a5a;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px}
+.rec{cursor:pointer}
+.rec:active{background:#fafbfc}
+.rec .del{position:absolute;right:-70px;top:0;bottom:0;width:70px;background:#e45a5a;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;z-index:2}
+.rec.swiped{transform:translateX(-70px)}
+.rec.swiped .del{right:0}
 
 /* 统计 */
 .stat-month{background:#fafbfc;border-radius:12px;padding:14px;margin-bottom:10px}
@@ -56,9 +60,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 /* 记一笔 弹层 */
 .mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;opacity:0;pointer-events:none;transition:opacity .2s}
 .mask.show{opacity:1;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;z-index:21;transform:translateY(105%);transition:transform .25s;max-height:88vh;overflow-y:auto;padding-bottom:16px}
+.sheet{position:fixed;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;z-index:21;transform:translateY(105%);transition:transform .25s;max-height:90vh;display:flex;flex-direction:column}
 .sheet.show{transform:translateY(0)}
 .sheet .grab{width:36px;height:4px;background:#ddd;border-radius:2px;margin:10px auto}
+.sheet-title{text-align:center;font-size:16px;font-weight:600;padding:2px 0 10px;flex-shrink:0}
 .seg{display:flex;margin:6px 16px 14px;background:#f2f4f7;border-radius:10px;padding:4px}
 .seg button{flex:1;padding:9px;border:none;background:transparent;border-radius:8px;font-size:15px;color:var(--muted)}
 .seg button.on{background:#fff;color:var(--blue);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.08)}
@@ -68,8 +73,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .amt-input input{border:none;text-align:center;font-size:38px;font-weight:600;width:70%;outline:none;color:var(--text);background:transparent}
 .amt-input input::placeholder{color:#ddd}
 .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 12px 8px}
-.cat{display:flex;flex-direction:column;align-items:center;padding:10px 2px;border-radius:10px;font-size:12px;color:var(--muted);cursor:pointer;position:relative}
-.cat.on{background:#eef5fd;color:var(--blue)}
+.cat{display:flex;flex-direction:column;align-items:center;padding:10px 2px;border-radius:10px;font-size:12px;color:var(--muted);cursor:pointer;position:relative;transition:transform .12s,background .12s}
+.cat.on{background:#eef5fd;color:var(--blue);transform:scale(1.04)}
 .cat .ci{width:40px;height:40px;border-radius:50%;background:#f2f4f7;display:flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:5px}
 .cat.on .ci{background:var(--blue);color:#fff}
 .cat .dot{position:absolute;right:8px;top:8px;width:5px;height:5px;border-radius:50%;background:#c8ccd4}
@@ -85,7 +90,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .fields .row{display:flex;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
 .fields .row label{width:64px;color:var(--muted)}
 .fields .row input,.fields .row select{flex:1;border:none;outline:none;text-align:right;font-size:14px;background:transparent;color:var(--text)}
-.save{display:block;width:calc(100% - 32px);margin:16px;background:var(--blue);color:#fff;border:none;padding:14px;border-radius:12px;font-size:16px;font-weight:600}
+.sheet-scroll{flex:1;overflow-y:auto;padding-bottom:8px}
+.sheet-foot{flex-shrink:0;display:flex;gap:10px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#fff}
+.sheet-foot button{flex:1;background:var(--blue);color:#fff;border:none;padding:14px;border-radius:12px;font-size:16px;font-weight:600}
+.sheet-foot button.ghost{flex:0 0 40%;background:#f2f4f7;color:#4A90D9}
 
 /* 账户页 */
 .acct-group{background:#fff;border-radius:14px;margin:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.03)}
@@ -225,6 +233,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 <div class="mask" id="mask" onclick="if(event.target===this)closeSheet()"></div>
 <div class="sheet" id="sheet">
   <div class="grab"></div>
+  <div class="sheet-title" id="sheetTitle">记一笔</div>
+  <div class="sheet-scroll">
   <div class="seg"><button id="tExp" class="on exp" onclick="setType('expense')">支出</button><button id="tInc" onclick="setType('income')">收入</button></div>
   <div class="amt-input"><span>¥</span><input id="fAmount" type="number" inputmode="decimal" placeholder="0.00"></div>
   <div class="cats" id="catGrid"></div>
@@ -237,7 +247,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
     <div class="pickrow" onclick="openAcctPicker()"><label>账户</label><span class="val" id="fAcctName">不使用账户</span><span class="arw">›</span></div>
     <div class="row"><label>备注</label><input type="text" id="fNote" placeholder="选填"></div>
   </div>
-  <button class="save" onclick="save()">保存</button>
+  </div>
+  <div class="sheet-foot">
+    <button class="ghost" onclick="save(true)">再记一笔</button>
+    <button onclick="save(false)">保存</button>
+  </div>
 </div>
 
 <!-- 账户选择弹层 -->
@@ -353,6 +367,12 @@ function persistRecords(){localStorage.setItem(KEY,JSON.stringify(records))}
 function persistAccounts(){localStorage.setItem(KEY_ACC,JSON.stringify(accounts));localStorage.setItem(KEY_GRP,JSON.stringify(groups))}
 function persistUI(){localStorage.setItem(KEY_UI,JSON.stringify(ui))}
 function uid(p){return (p||'id')+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function money(n){
+  const v=Number(n)||0;
+  const s=Math.abs(v).toFixed(2);
+  const [int,dec]=s.split('.');
+  return (v<0?'-':'')+int.replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+dec;
+}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
 /* ═══════════ 账户余额（由初始值 + 流水动态计算） ═══════════ */
@@ -434,6 +454,8 @@ function renderSubs(){
 
 /* ═══════════ 记账弹层 ═══════════ */
 function openSheet(){
+  editingId=null;
+  document.getElementById('sheetTitle').textContent='记一笔';
   document.getElementById('fAmount').value='';
   document.getElementById('fNote').value='';
   document.getElementById('fDate').value=new Date().toLocaleDateString('sv-SE');
@@ -442,6 +464,8 @@ function openSheet(){
   setType('expense');
   document.getElementById('mask').classList.add('show');
   document.getElementById('sheet').classList.add('show');
+  // 打开即弹键盘，直接可以输金额
+  setTimeout(()=>document.getElementById('fAmount').focus(),120);
 }
 function closeSheet(){
   document.getElementById('mask').classList.remove('show');
@@ -453,10 +477,10 @@ function updateAcctLabel(){
   document.getElementById('fAcctName').style.color=a?'#333':'#9aa0aa';
 }
 
-function save(){
+function save(again){
   const amount=parseFloat(document.getElementById('fAmount').value);
   if(!amount||amount<=0){toast('请输入金额');return}
-  records.push({
+  const rec={
     id:uid('r'),
     type,amount,
     category:cat||CAT_TREE[type][0].name,
@@ -464,9 +488,46 @@ function save(){
     accountId:acctId||'',
     date:document.getElementById('fDate').value,
     note:document.getElementById('fNote').value
-  });
+  };
+  if(editingId){
+    const i=records.findIndex(r=>r.id===editingId);
+    if(i>=0) records[i]=Object.assign(records[i],rec,{id:editingId});
+    editingId=null;
+    document.getElementById('sheetTitle').textContent='记一笔';
+  }else{
+    records.push(rec);
+  }
   if(acctId){ui.lastAccountId=acctId;persistUI()}
-  persistRecords();closeSheet();toast('已保存 ✓');render();
+  persistRecords();
+  if(again){
+    // 再记一笔：保留分类和账户，只清金额和备注
+    document.getElementById('fAmount').value='';
+    document.getElementById('fNote').value='';
+    document.getElementById('fDate').value=new Date().toLocaleDateString('sv-SE');
+    toast('已保存，继续记 ✓');
+    render();
+    setTimeout(()=>document.getElementById('fAmount').focus(),80);
+  }else{
+    closeSheet();toast('已保存 ✓');render();
+  }
+}
+
+/* 编辑已有记录 */
+let editingId=null;
+function editRecord(id){
+  const r=records.find(x=>x.id===id);if(!r)return;
+  editingId=id;
+  type=r.type;cat=r.category;sub=r.subCategory||'';acctId=r.accountId||'';
+  document.getElementById('tExp').className=type==='expense'?'on exp':'';
+  document.getElementById('tInc').className=type==='income'?'on inc':'';
+  document.getElementById('fAmount').value=r.amount;
+  document.getElementById('fDate').value=r.date;
+  document.getElementById('fNote').value=r.note||'';
+  updateAcctLabel();renderCats();
+  document.getElementById('sheetTitle').textContent='编辑记录';
+  document.getElementById('mask').classList.add('show');
+  document.getElementById('sheet').classList.add('show');
+  setTimeout(()=>document.getElementById('fAmount').focus(),80);
 }
 
 /* ═══════════ 账户选择器 ═══════════ */
@@ -481,7 +542,7 @@ function openAcctPicker(){
       const bal=acctBalance(a.id);
       html+=`<div class="pick-item" onclick="pickAcct('${a.id}')">
         <div class="pi" style="background:${a.color||'#4A90D9'}">${a.icon||'💳'}</div>
-        <div class="pn"><div class="t">${esc(a.name)}</div><div class="s">余额 ¥${bal.toFixed(2)}</div></div>
+        <div class="pn"><div class="t">${esc(a.name)}</div><div class="s">余额 ¥${money(bal)}</div></div>
         ${acctId===a.id?'<span class="cur">✓</span>':''}
       </div>`;
     });
@@ -535,21 +596,51 @@ function render(){
         const a=acctById(r.accountId);
         const catLabel=r.subCategory?`${r.category} / ${r.subCategory}`:r.category;
         const meta=[a?a.name:'',r.note].filter(Boolean).join(' · ');
-        return `<div class="rec" ontouchstart="ts(event,this)" ontouchend="te(event,this)" onmousedown="ts(event,this)" onmouseup="te(event,this)">
+        return `<div class="rec" data-id="${r.id}" ontouchstart="ts(event,this)" ontouchend="te(event,this)" onmousedown="ts(event,this)" onmouseup="te(event,this)" onclick="onRecTap(event,'${r.id}')">
         <div class="ico">${iconOf(r.category)}</div>
         <div class="mid"><div class="t">${esc(catLabel)}</div><div class="s">${esc(meta||'—')}</div></div>
-        <div class="amt ${r.type==='expense'?'e':'i'}">${r.type==='expense'?'-':'+'}${Number(r.amount).toFixed(2)}</div>
-        <div class="del" onclick="del('${r.id}')">删除</div>
+        <div class="amt ${r.type==='expense'?'e':'i'}">${r.type==='expense'?'-':'+'}${money(r.amount)}</div>
+        <div class="del" onclick="event.stopPropagation();del('${r.id}')">删除</div>
       </div>`}).join('')+'</div>';
   }).join('');
 }
-let tx=0;
-function ts(e,el){tx=e.touches?e.touches[0].clientX:e.clientX}
-function te(e,el){const x=e.changedTouches?e.changedTouches[0].clientX:e.clientX;if(tx-x>50)el.style.transform='translateX(-70px)';else if(x-tx>30)el.style.transform='translateX(0)'}
+let tx=0,ty=0,swipedEl=null,justSwiped=false;
+function ts(e,el){
+  tx=e.touches?e.touches[0].clientX:e.clientX;
+  ty=e.touches?e.touches[0].clientY:(e.clientY||0);
+  justSwiped=false;
+}
+function te(e,el){
+  const x=e.changedTouches?e.changedTouches[0].clientX:e.clientX;
+  const y2=e.changedTouches?e.changedTouches[0].clientY:(e.clientY||0);
+  const dx=tx-x, dy=Math.abs(ty-y2);
+  if(dy>Math.abs(dx)) return; // 竖滑不处理
+  if(dx>45){
+    // 滑开：先收回之前那条
+    if(swipedEl&&swipedEl!==el) swipedEl.classList.remove('swiped');
+    el.classList.add('swiped'); swipedEl=el; justSwiped=true;
+  }else if(dx<-30){
+    el.classList.remove('swiped'); if(swipedEl===el) swipedEl=null;
+  }
+}
+function closeSwipe(){
+  if(swipedEl){swipedEl.classList.remove('swiped');swipedEl=null;}
+}
+function onRecTap(e,id){
+  if(justSwiped){justSwiped=false;return}
+  if(e.target.closest('.del'))return;
+  if(swipedEl){closeSwipe();return}
+  editRecord(id);
+}
 function del(id){
   if(!confirm('删除这条记录？'))return;
+  closeSwipe();
   records=records.filter(r=>r.id!==id);persistRecords();toast('已删除');render();
 }
+/* 点空白处收回滑开的行 */
+document.addEventListener('click',e=>{
+  if(swipedEl && !e.target.closest('.rec')) closeSwipe();
+},true);
 
 /* ═══════════ 统计 ═══════════ */
 function renderStats(){
@@ -581,7 +672,7 @@ function renderStats(){
 /* ═══════════ 账户页 ═══════════ */
 function renderAcctPage(){
   const net=accounts.reduce((s,a)=>s+acctBalance(a.id),0);
-  document.getElementById('netWorth').textContent='¥'+net.toFixed(2);
+  document.getElementById('netWorth').textContent='¥'+money(net);
   document.getElementById('manageBtn').textContent=manageMode?'完成':'管理';
   document.getElementById('addAcctBtn').style.display=manageMode?'flex':'none';
   document.getElementById('addGroupBtn').style.display=manageMode?'flex':'none';
@@ -597,7 +688,7 @@ function renderAcctPage(){
       return `<div class="acct-row">
         <div class="ai" style="background:${a.color||'#4A90D9'}">${a.icon||'💳'}</div>
         <div class="an"><div class="t">${esc(a.name)}</div><div class="s">${manageMode?'点击编辑':'余额'}</div></div>
-        <div class="av" style="color:${bal<0?'var(--red)':'inherit'}">${bal.toFixed(2)}</div>
+        <div class="av" style="color:${bal<0?'var(--red)':'inherit'}">${money(bal)}</div>
         ${manageMode?`<div class="vedit" onclick="event.stopPropagation();openEditAcct('${a.id}')">✎</div>`:''}
       </div>`;
     }).join(''):'<div class="acct-empty">这个分组还没有账户</div>';
@@ -605,7 +696,7 @@ function renderAcctPage(){
       <div class="acct-head" onclick="toggleGroup('${g.id}')">
         <span class="nm">${esc(g.name)}</span>
         <span class="cnt">${manageMode?'':''}${list.length?`(${list.length})`:''}</span>
-        <span class="sum" style="color:${sum<0?'var(--red)':'inherit'}">${sum.toFixed(2)}</span>
+        <span class="sum" style="color:${sum<0?'var(--red)':'inherit'}">${money(sum)}</span>
         ${manageMode?`<span class="vedit" onclick="event.stopPropagation();openEditGroup('${g.id}')">✎</span>`:''}
         <span class="arw">▾</span>
       </div>
