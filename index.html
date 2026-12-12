@@ -63,7 +63,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .sheet{position:fixed;left:0;right:0;bottom:0;background:#fff;border-radius:20px 20px 0 0;z-index:21;transform:translateY(105%);transition:transform .25s;max-height:90vh;display:flex;flex-direction:column}
 .sheet.show{transform:translateY(0)}
 .sheet .grab{width:36px;height:4px;background:#ddd;border-radius:2px;margin:10px auto}
-.sheet-title{text-align:center;font-size:16px;font-weight:600;padding:2px 0 10px;flex-shrink:0}
+.sheet-title{display:flex;align-items:center;padding:2px 16px 10px;flex-shrink:0;font-size:16px;font-weight:600}
+.sheet-title .st-x{font-size:14px;font-weight:400;color:#9aa0aa;padding:4px 2px;cursor:pointer}
+.sheet-title .st-sp{width:32px}
+.sheet-title #sheetTitle{flex:1;text-align:center}
 .seg{display:flex;margin:6px 16px 14px;background:#f2f4f7;border-radius:10px;padding:4px}
 .seg button{flex:1;padding:9px;border:none;background:transparent;border-radius:8px;font-size:15px;color:var(--muted)}
 .seg button.on{background:#fff;color:var(--blue);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.08)}
@@ -233,7 +236,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 <div class="mask" id="mask" onclick="if(event.target===this)closeSheet()"></div>
 <div class="sheet" id="sheet">
   <div class="grab"></div>
-  <div class="sheet-title" id="sheetTitle">记一笔</div>
+  <div class="sheet-title"><span class="st-x" onclick="closeSheet()">取消</span><span id="sheetTitle">记一笔</span><span class="st-sp"></span></div>
   <div class="sheet-scroll">
   <div class="seg"><button id="tExp" class="on exp" onclick="setType('expense')">支出</button><button id="tInc" onclick="setType('income')">收入</button></div>
   <div class="amt-input"><span>¥</span><input id="fAmount" type="number" inputmode="decimal" placeholder="0.00"></div>
