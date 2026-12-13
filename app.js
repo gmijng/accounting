@@ -261,7 +261,7 @@ function renderBudgetStrip(){
     <div class="bs-track"><div class="bs-fill" style="width:${b.pct}%"></div></div>
     <div class="bs-foot">
       <span class="bs-left">${leftTxt}</span>
-      <span class="bs-day">${b.daysRemain>0?`日均可用 ¥${money(b.daily)}`:'本月已结束'}</span>
+      <span class="bs-day">${b.daysRemain>0?(b.over?`本月还剩 ${b.daysRemain} 天`:`日均可用 ¥${money(b.daily)}`):'本月已结束'}</span>
     </div>`;
 }
 
@@ -964,7 +964,7 @@ function renderBudgetStats(){
       <div class="bs-track"><div class="bs-fill" style="width:${b.pct}%"></div></div>
       <div class="be-foot">
         <span>${b.over?`超支 ¥${money(-b.remain)}`:`还剩 ¥${money(b.remain)}`}</span>
-        <span>${b.daysRemain>0?`还剩 ${b.daysRemain} 天 · 日均 ¥${money(b.daily)}`:'本月已结束'}</span>
+        <span>${b.daysRemain>0?(b.over?`本月还剩 ${b.daysRemain} 天`:`还剩 ${b.daysRemain} 天 · 日均 ¥${money(b.daily)}`):'本月已结束'}</span>
       </div>
     </div>`);
   }
