@@ -366,8 +366,22 @@ let manageMode=false;
 
 /* ═══════════ 基础工具 ═══════════ */
 function toast(s){const t=document.getElementById('toast');t.textContent=s;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1800)}
-function persistRecords(){localStorage.setItem(KEY,JSON.stringify(records));invalidateAcctBalCache();}
-function persistAccounts(){localStorage.setItem(KEY_ACC,JSON.stringify(accounts));localStorage.setItem(KEY_GRP,JSON.stringify(groups));invalidateAcctBalCache();}
+/* 写 localStorage。返回 true 表示真的写进去了。
+   容量满 / 隐私模式禁用时会抛异常，必须让用户知道，不能假装保存成功。 */
+function safeWrite(key,value){
+  try{
+    localStorage.setItem(key,value);
+    return true;
+  }catch(e){
+    const full=(e&&(e.name==='QuotaExceededError'||e.code===22||e.name==='NS_ERROR_DOM_QUOTA_REACHED'));
+    toast(full?'存储已满！请先导出备份再清理记录':'保存失败，浏览器拒绝了写入');
+    return false;
+  }
+}
+function persistRecords(){const ok=safeWrite(KEY,JSON.stringify(records));invalidateAcctBalCache();return ok}
+function persistAccounts(){const a=safeWrite(KEY_ACC,JSON.stringify(accounts));
+  const b=safeWrite(KEY_GRP,JSON.stringify(groups));
+  invalidateAcctBalCache();return a&&b}
 function persistUI(){localStorage.setItem(KEY_UI,JSON.stringify(ui))}
 function uid(p){return (p||'id')+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
 function money(n){
@@ -489,13 +503,20 @@ function updateAcctLabel(){
 function save(again){
   const amount=parseFloat(document.getElementById('fAmount').value);
   if(!amount||amount<=0||amount>99999999){toast('请输入有效金额');return}
+  let date=document.getElementById('fDate').value;
+  if(!date){
+    // 日期被清空时补今天，别让记录变成永远查不到的空日期
+    date=new Date().toLocaleDateString('sv-SE');
+    document.getElementById('fDate').value=date;
+    toast('已补为今天');
+  }
   const rec={
     id:uid('r'),
     type,amount:Math.round(amount*100)/100,
     category:cat||CAT_TREE[type][0].name,
     subCategory:sub||'',
     accountId:acctId||'',
-    date:document.getElementById('fDate').value,
+    date,
     note:document.getElementById('fNote').value
   };
   if(editingId){
@@ -907,6 +928,7 @@ function importData(){
   const reader=new FileReader();
   reader.onload=e=>{
     const text=e.target.result;let added=0;
+    const beforeCount=records.length;
     if(f.name.toLowerCase().endsWith('.json')){
       try{
         const data=JSON.parse(text);
@@ -953,23 +975,44 @@ function importData(){
         const amt=Number(get(iAmt).replace(/[¥￥,]/g,'')),date=parseDate(get(iDate)||cells[0]);
         if(!Number.isFinite(amt)||amt<=0||!date)continue;
         const t=get(iType).includes('收入')?'income':'expense';
-        // 按账户名匹配已有账户
-        const acctName=get(iAcct);
-        const matched=accounts.find(a=>a.name===acctName||a.name.includes(acctName));
+        // 按账户名匹配已有账户。
+        // 注意：includes('') 恒为真，空账户名会匹配到第一个账户，
+        // 所以这里必须先判空，且只做「完全相等」或「双向包含且长度够」的匹配。
+        const acctName=get(iAcct).trim();
+        let matched=null;
+        if(acctName){
+          // 1) 完全同名，最可靠
+          matched=accounts.find(a=>a.name===acctName)||null;
+          // 2) 简称：「招行」这种，至少 3 字且只能匹配到唯一一个账户
+          if(!matched && acctName.length>=3){
+            const hits=accounts.filter(a=>a.name.includes(acctName));
+            if(hits.length===1) matched=hits[0];
+          }
+          // 3) 全称包含简称：「招商银行储蓄卡(尾号0126)」这种，至少 4 字且唯一
+          if(!matched && acctName.length>=4){
+            const hits=accounts.filter(a=>acctName.includes(a.name));
+            if(hits.length===1) matched=hits[0];
+          }
+        }
         records.push({id:uid('r'),type:t,amount:Math.round(amt*100)/100,category:get(iCat)||'其他',
           subCategory:get(iSub)||'',accountId:matched?matched.id:'',
           date,note:get(iNote)});
         added++;
       }
     }
-    // 去重：基于 date+amount+category+note 组合
+    // 去重：只在新导入的这一批里比，绝不删用户已有的记录。
+    // 同一批文件里重复的行才合并；已有记录里同一天两笔一样的午饭是合法的，必须留着。
+    const startIdx=beforeCount;
     const seen=new Set();
-    records=records.filter(r=>{
+    let dupInFile=0;
+    records=records.filter((r,i)=>{
+      if(i<startIdx) return true;            // 导入前就存在的，原样保留
       const key=r.date+'|'+r.amount+'|'+r.category+'|'+(r.note||'');
-      if(seen.has(key)) return false;
+      if(seen.has(key)){ dupInFile++; return false }
       seen.add(key); return true;
     });
-    persistRecords();persistAccounts();render();toast('导入 '+added+' 条');
+    persistRecords();persistAccounts();render();
+    toast(dupInFile?('导入 '+(added-dupInFile)+' 条，文件内重复 '+dupInFile+' 条'):('导入 '+added+' 条'));
     document.getElementById('importFile').value='';
   };
   reader.readAsText(f,'UTF-8');
