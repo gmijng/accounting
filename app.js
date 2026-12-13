@@ -10,6 +10,8 @@ const KEY_ACC='accounting_accounts';
 const KEY_GRP='accounting_groups';
 const KEY_UI='accounting_ui';
 const KEY_CAT='accounting_cats';
+const KEY_BUDGET='accounting_budget';
+const KEY_RECUR='accounting_recur';
 
 const ADJ_CAT='余额调整';
 
@@ -63,6 +65,17 @@ let groups=JSON.parse(localStorage.getItem(KEY_GRP)||'null')||JSON.parse(JSON.st
 let accounts=JSON.parse(localStorage.getItem(KEY_ACC)||'null')||JSON.parse(JSON.stringify(DEFAULT_ACCOUNTS));
 let ui=JSON.parse(localStorage.getItem(KEY_UI)||'{}');
 let CATS=JSON.parse(localStorage.getItem(KEY_CAT)||'null')||JSON.parse(JSON.stringify(DEFAULT_CATS));
+let budget=JSON.parse(localStorage.getItem(KEY_BUDGET)||'null')||{total:0,cats:{}};
+let recurs=JSON.parse(localStorage.getItem(KEY_RECUR)||'null')||[];
+/* 老数据或手改 localStorage 后结构可能残缺，兜底补齐，
+   否则后面的 budget.cats[k] / recurs.length 会直接抛异常把整个页面搞白。 */
+(function fixState(){
+  if(!budget||typeof budget!=='object') budget={total:0,cats:{}};
+  if(typeof budget.total!=='number') budget.total=Number(budget.total)||0;
+  if(!budget.cats||typeof budget.cats!=='object'||Array.isArray(budget.cats)) budget.cats={};
+  if(!Array.isArray(recurs)) recurs=[];
+  recurs=recurs.filter(r=>r&&typeof r==='object');
+})();
 
 let type='expense',cat='',sub='',acctId='';
 let manageMode=false;
@@ -110,6 +123,8 @@ function persistAccounts(){
 }
 function persistUI(){try{localStorage.setItem(KEY_UI,JSON.stringify(ui))}catch(e){}}
 function persistCats(){return safeWrite(KEY_CAT,JSON.stringify(CATS))}
+function persistBudget(){return safeWrite(KEY_BUDGET,JSON.stringify(budget))}
+function persistRecur(){return safeWrite(KEY_RECUR,JSON.stringify(recurs))}
 function uid(p){return (p||'id')+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
 function money(n){
   const v=Number(n)||0;
@@ -119,6 +134,13 @@ function money(n){
 }
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function today(){return new Date().toLocaleDateString('sv-SE')}
+/* 本地时区的日期工具。全部走年月日分量，不经 UTC，
+   否则东八区晚上 8 点之后 today() 会退到昨天。 */
+function p2(n){return String(n).padStart(2,'0')}
+function s2d(s){const a=String(s).split('-').map(Number);return new Date(a[0]||1970,(a[1]||1)-1,a[2]||1)}
+function d2s(d){return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`}
+function daysInMonth(y,m){return new Date(y,m,0).getDate()}
+function monthOf(dateStr){return String(dateStr||'').slice(0,7)}
 
 /* ═══════════ 分类访问 ═══════════ */
 function catList(t){return CATS[t==='income'?'income':'expense']||[]}
@@ -140,7 +162,11 @@ function iconOf(catName){
 }
 /* 分类名被改名/删除后，找一条记录该落到哪个分类 */
 function ensureOtherCat(t){
-  if(!catByName(t,'其他')) CATS[t].push({name:'其他',icon:'📝',subs:[]});
+  const found=catByName(t,'其他');
+  if(found) return found;
+  const made={name:'其他',icon:'📝',subs:[]};
+  CATS[t].push(made);
+  return made;
 }
 
 /* ═══════════ 账户余额（由初始值 + 流水动态计算） ═══════════ */
@@ -164,6 +190,378 @@ function acctById(id){return accounts.find(a=>a.id===id)||null}
 function groupById(id){return groups.find(g=>g.id===id)||null}
 function sortedGroups(){return groups.slice().sort((a,b)=>(a.sort||0)-(b.sort||0))}
 
+/* ═══════════ 预算 ═══════════ */
+/* 预算按「自然月」算，一套设置对每个月都生效（不做逐月历史，
+   因为绝大多数人每个月的预算是一样的，逐月反而难维护）。
+   余额调整属于纠错，不算消费，一律不计入预算。 */
+
+function monthSpent(m,catName){
+  let s=0;
+  for(const r of records){
+    if(r.type!=='expense'||r.isAdjust) continue;
+    if(monthOf(r.date)!==m) continue;
+    if(catName&&r.category!==catName) continue;
+    s+=Number(r.amount)||0;
+  }
+  return s;
+}
+function ymOf(m){const a=String(m||'').split('-').map(Number);return{y:a[0]||0,mo:a[1]||0}}
+/* 这个月已经过掉几天：过去整月、当月到今天、未来 0 天 */
+function daysElapsed(m){
+  const nowStr=today(),curM=monthOf(nowStr);
+  const {y,mo}=ymOf(m);
+  if(!y||!mo) return 1;
+  if(m<curM) return daysInMonth(y,mo);
+  if(m>curM) return 0;
+  return Number(nowStr.slice(8,10));
+}
+/* 还剩几天（当月含今天） */
+function daysRemain(m){
+  const nowStr=today(),curM=monthOf(nowStr);
+  const {y,mo}=ymOf(m);
+  if(!y||!mo) return 0;
+  if(m<curM) return 0;
+  if(m>curM) return daysInMonth(y,mo);
+  return daysInMonth(y,mo)-Number(nowStr.slice(8,10))+1;
+}
+function budgetSummary(m){
+  const total=Number(budget.total)||0;
+  const spent=monthSpent(m);
+  const dr=daysRemain(m);
+  const remain=total-spent;
+  return {
+    total,spent,remain,daysRemain:dr,
+    has:total>0,
+    over:total>0&&spent>total,
+    pct:total>0?Math.min(spent/total*100,100):0,
+    daily:total>0&&dr>0?(remain>0?remain/dr:0):0
+  };
+}
+/* 当前生效的月份：明细页选了具体月份就跟它走，选「全部」则用本月 */
+function activeMonth(){
+  const sel=document.getElementById('monthSel');
+  const v=sel?sel.value:'';
+  return v||monthOf(today());
+}
+
+function renderBudgetStrip(){
+  const el=document.getElementById('budgetStrip');
+  if(!el) return;
+  const m=activeMonth();
+  const b=budgetSummary(m);
+  if(!b.has){el.style.display='none';el.innerHTML='';return}
+  el.style.display='block';
+  const leftTxt=b.remain>=0?`还剩 ¥${money(b.remain)}`:`已超支 ¥${money(-b.remain)}`;
+  el.className='bud-strip'+(b.over?' over':'');
+  el.innerHTML=`
+    <div class="bs-top">
+      <span class="bs-l">${esc(m)} 预算</span>
+      <span class="bs-r">¥${money(b.spent)} / ¥${money(b.total)}</span>
+    </div>
+    <div class="bs-track"><div class="bs-fill" style="width:${b.pct}%"></div></div>
+    <div class="bs-foot">
+      <span class="bs-left">${leftTxt}</span>
+      <span class="bs-day">${b.daysRemain>0?`日均可用 ¥${money(b.daily)}`:'本月已结束'}</span>
+    </div>`;
+}
+
+function openBudgetSheet(){
+  document.getElementById('editTitle').textContent='月度预算';
+  const cats=catList('expense').filter(c=>c.name!==ADJ_CAT);
+  document.getElementById('editBody').innerHTML=`
+    <div class="bud-form">
+      <div class="bf-lbl">每月支出总预算</div>
+      <input class="finput" id="budTotal" type="number" inputmode="decimal"
+             placeholder="留空表示不设总预算" value="${budget.total?budget.total:''}">
+      <div class="bf-lbl">分类预算<span class="bf-sub">（可选，留空表示不限）</span></div>
+      ${cats.map((c,i)=>`
+        <div class="bf-row">
+          <span class="bf-i">${c.icon||'📝'}</span>
+          <span class="bf-n">${esc(c.name)}</span>
+          <input class="bf-in" id="budCat${i}" type="number" inputmode="decimal"
+                 placeholder="不限" value="${budget.cats[c.name]||''}">
+        </div>`).join('')}
+      <div class="bf-note">预算每月自动重置。超支的分类会标红提醒。</div>
+    </div>
+    <div class="edit-bar">
+      <button class="no" onclick="clearBudget()">清除预算</button>
+      <button class="ok" onclick="saveBudget()">保存</button>
+    </div>`;
+  openEdit();
+}
+function saveBudget(){
+  const total=Number(document.getElementById('budTotal').value)||0;
+  if(total<0){toast('总预算不能是负数');return}
+  if(total>99999999){toast('总预算太大了');return}
+  const cats=catList('expense').filter(c=>c.name!==ADJ_CAT);
+  const next={};
+  cats.forEach((c,i)=>{
+    const v=Number(document.getElementById('budCat'+i).value)||0;
+    if(v>0) next[c.name]=v;
+  });
+  // 分类预算之和超过总预算时只提示、不拦，有些人就是按分类管、总预算只当参考
+  const sum=Object.values(next).reduce((s,v)=>s+v,0);
+  budget={total,cats:next};
+  persistBudget();closeEdit();
+  render();
+  if(document.getElementById('p-stats').classList.contains('active')) renderStats();
+  toast(sum>total&&total>0?'已保存（分类之和超过总预算）':'已保存 ✓');
+}
+function clearBudget(){
+  if(!budget.total&&!Object.keys(budget.cats).length){closeEdit();toast('本来就没设预算');return}
+  budget={total:0,cats:{}};
+  persistBudget();closeEdit();render();
+  if(document.getElementById('p-stats').classList.contains('active')) renderStats();
+  toast('已清除');
+}
+
+/* ═══════════ 周期记账 ═══════════ */
+/* 设计要点：
+   1. 不预先生成未来的记录，只在「打开 App 时」补生成已经到期的那些。
+      这样不会平白多出几十条假数据，也不会因时区/闰月错位。
+   2. lastRun 记录上次入账到哪一天，补完就更新，天然幂等，重复打开不会重复记。
+   3. 每条周期最多一次补 60 条，防止用户设了「每天」半年没开 App 时一次塞上千条。 */
+const RECUR_MAX_CATCHUP=60;
+const FREQ_LABEL={month:'每月',week:'每周',day:'每天'};
+
+function freqStep(freq){
+  if(freq==='day') return 1;
+  if(freq==='week') return 7;
+  return 0;   // 月按「同一天」推，跨月要单独算
+}
+/* 从 from 按 freq 推下一期。1 月 31 日的「每月」推到 2 月要落到月末，
+   否则会被 JS 的 Date 自动滚到 3 月，越推越偏。 */
+function nextDue(from,freq){
+  const d=s2d(from);
+  if(freq==='day'){d.setDate(d.getDate()+1);return d2s(d)}
+  if(freq==='week'){d.setDate(d.getDate()+7);return d2s(d)}
+  const y=d.getFullYear(),m=d.getMonth()+1,day=d.getDate();
+  const ny=m===12?y+1:y,nm=m===12?1:m+1;
+  const dim=daysInMonth(ny,nm||12);
+  return `${ny}-${p2(nm)}-${p2(Math.min(day,dim))}`;
+}
+
+function runRecurs(){
+  const td=today();
+  let added=0,full=[];
+  recurs.forEach(rc=>{
+    if(!rc||rc.active===false) return;
+    if(!Number.isFinite(Number(rc.amount))||Number(rc.amount)<=0) return;
+    // 没跑过的，从今天开始计，不补历史（首次添加时不应该平白多出一堆旧账）
+    if(!rc.lastRun){rc.lastRun=td;return}
+    let due=nextDue(rc.lastRun,rc.freq||'month');
+    let n=0;
+    while(due<=td&&n<RECUR_MAX_CATCHUP){
+      records.push({
+        id:uid('r'),type:rc.type||'expense',amount:Math.round(Number(rc.amount)*100)/100,
+        category:rc.category||'其他',subCategory:rc.subCategory||'',
+        accountId:rc.accountId||'',date:due,note:rc.note||'',
+        recurId:rc.id
+      });
+      added++;n++;
+      rc.lastRun=due;
+      due=nextDue(due,rc.freq||'month');
+    }
+    if(n>=RECUR_MAX_CATCHUP) full.push(rc.name||'周期账单');
+  });
+  if(added){
+    persistRecords();persistRecur();
+    setTimeout(()=>toast(`已自动记 ${added} 笔周期账单`),300);
+  }else if(full.length){
+    setTimeout(()=>toast(`${full[0]} 到期太多，只补了最近 ${RECUR_MAX_CATCHUP} 笔`),300);
+  }
+  return added;
+}
+
+function openRecurList(){
+  document.getElementById('editTitle').textContent='周期记账';
+  const rows=recurs.length?recurs.map((rc,i)=>{
+    const step=FREQ_LABEL[rc.freq||'month']||'每月';
+    const acc=acctById(rc.accountId);
+    const pause=rc.active===false;
+    return `<div class="rc-row">
+      <div class="rc-i" style="opacity:${pause?.4:1}">${iconOf(rc.category)}</div>
+      <div class="rc-n">
+        <div class="t">${esc(rc.name||rc.category||'周期账单')}
+          ${pause?'<span class="rc-pause">已暂停</span>':''}</div>
+        <div class="s">${step} · ${esc(rc.category||'其他')}${acc?' · '+esc(acc.name):''}</div>
+      </div>
+      <div class="rc-a">¥${money(rc.amount)}</div>
+      <div class="rc-btns">
+        <div class="rc-b" onclick="openRecurForm('${rc.id}')">改</div>
+        <div class="rc-b" onclick="toggleRecur('${rc.id}')">${pause?'启':'停'}</div>
+        <div class="rc-b danger" onclick="deleteRecur('${rc.id}')">删</div>
+      </div>
+    </div>`;
+  }).join(''):'<div class="empty" style="padding:28px 0">还没有周期账单。房租、话费、订阅这类固定开支加进来，到期自动记。</div>';
+  document.getElementById('editBody').innerHTML=`
+    <div class="rc-list">${rows}</div>
+    <div class="rc-note">只在打开 App 时补记到期的账单，不会凭空生成未来记录。同一笔不会重复入账。</div>
+    <div class="edit-bar">
+      <button class="no" onclick="closeEdit()">关闭</button>
+      <button class="ok" onclick="openRecurForm('')">＋ 新增</button>
+    </div>`;
+  openEdit();
+}
+
+function openRecurForm(id){
+  const rc=id?recurs.find(x=>x.id===id):null;
+  const cur=rc||{type:'expense',freq:'month',category:catList('expense')[0]?.name||'其他'};
+  document.getElementById('editTitle').textContent=rc?'编辑周期账单':'新增周期账单';
+  const catOpts=catList(cur.type||'expense').map(c=>`<option value="${esc(c.name)}"${c.name===cur.category?' selected':''}>${c.icon||'📝'} ${esc(c.name)}</option>`).join('');
+  const accOpts='<option value="">不使用账户</option>'+accounts.map(a=>`<option value="${a.id}"${a.id===cur.accountId?' selected':''}>${esc(a.name)}</option>`).join('');
+  document.getElementById('editBody').innerHTML=`
+    <div style="padding:16px">
+      <input class="finput" id="rcName" maxlength="20" value="${cur.name?esc(cur.name):''}" placeholder="名称，如：房租、话费">
+      <div class="rf-lbl">金额</div>
+      <input class="finput" id="rcAmount" type="number" inputmode="decimal" value="${cur.amount||''}" placeholder="每期金额">
+      <div class="rf-lbl">收支类型</div>
+      <select class="finput" id="rcType" onchange="onRecurTypeChange()">
+        <option value="expense"${(cur.type||'expense')==='expense'?' selected':''}>支出</option>
+        <option value="income"${cur.type==='income'?' selected':''}>收入</option>
+      </select>
+      <div class="rf-lbl">分类</div>
+      <select class="finput" id="rcCat">${catOpts}</select>
+      <div class="rf-lbl">账户</div>
+      <select class="finput" id="rcAcct">${accOpts}</select>
+      <div class="rf-lbl">重复</div>
+      <select class="finput" id="rcFreq">
+        <option value="month"${(cur.freq||'month')==='month'?' selected':''}>每月</option>
+        <option value="week"${cur.freq==='week'?' selected':''}>每周</option>
+        <option value="day"${cur.freq==='day'?' selected':''}>每天</option>
+      </select>
+      <div class="rf-lbl">备注</div>
+      <input class="finput" id="rcNote" maxlength="40" value="${cur.note?esc(cur.note):''}" placeholder="可选">
+    </div>
+    <div class="edit-bar">
+      <button class="no" onclick="openRecurList()">返回</button>
+      <button class="ok" onclick="saveRecur('${id||''}')">保存</button>
+    </div>`;
+  openEdit();
+}
+function onRecurTypeChange(){
+  const t=document.getElementById('rcType').value;
+  const sel=document.getElementById('rcCat');
+  sel.innerHTML=catList(t).map(c=>`<option value="${esc(c.name)}">${c.icon||'📝'} ${esc(c.name)}</option>`).join('');
+}
+function saveRecur(id){
+  const name=document.getElementById('rcName').value.trim();
+  const amount=Number(document.getElementById('rcAmount').value);
+  if(!name){toast('给这条周期账单起个名字');return}
+  if(name.length>20){toast('名称最多 20 个字');return}
+  if(!Number.isFinite(amount)||amount<=0){toast('请输入有效金额');return}
+  if(amount>99999999){toast('金额太大了');return}
+  const data={
+    name,amount:Math.round(amount*100)/100,
+    type:document.getElementById('rcType').value,
+    category:document.getElementById('rcCat').value,
+    accountId:document.getElementById('rcAcct').value,
+    freq:document.getElementById('rcFreq').value,
+    note:document.getElementById('rcNote').value.trim()
+  };
+  if(id){
+    const rc=recurs.find(x=>x.id===id);
+    if(rc) Object.assign(rc,data);
+  }else{
+    recurs.push(Object.assign({id:uid('rc'),active:true,lastRun:today()},data));
+  }
+  persistRecur();
+  toast('已保存 ✓');
+  openRecurList();
+}
+function toggleRecur(id){
+  const rc=recurs.find(x=>x.id===id);if(!rc)return;
+  rc.active=rc.active===false;
+  // 从暂停恢复时把 lastRun 重新对到今天，免得把暂停期间的一股脑补进来
+  if(rc.active) rc.lastRun=today();
+  persistRecur();openRecurList();
+}
+function deleteRecur(id){
+  const rc=recurs.find(x=>x.id===id);if(!rc)return;
+  if(!confirm(`删除周期账单「${rc.name||rc.category}」？已记下的账不会删。`))return;
+  recurs=recurs.filter(x=>x.id!==id);
+  persistRecur();openRecurList();
+}
+
+/* ═══════════ 信用卡 ═══════════ */
+/* 信用卡不引入第二套账：欠款就是负余额。
+   额度、账单日、还款日只是附加属性，用于算「已用/可用」和还款倒计时。
+   初始值在界面上填的是「初始已用额度」（正数），存进去时取负，
+   这样净资产 = 各账户余额之和 依然成立，不用特判。 */
+
+function isCredit(a){return a&&a.kind==='credit'}
+/* 已用额度：欠多少。余额为正（多还了）时算 0，不出现负的已用。 */
+function cardUsed(a){
+  const bal=acctBalance(a.id);
+  return bal<0?-bal:0;
+}
+function cardAvail(a){
+  const lim=Number(a.limit)||0;
+  if(!lim) return null;
+  return lim-cardUsed(a);
+}
+
+/* 最近一次已过的账单日（含今天） */
+function lastStatementDate(day){
+  const td=today(),d=s2d(td);
+  const y=d.getFullYear(),m=d.getMonth(),cur=d.getDate();
+  const dim=daysInMonth(y,m+1),t=Math.min(day,dim);
+  if(cur>=t) return d2s(new Date(y,m,t));
+  const py=m===0?y-1:y, pm=m===0?11:m-1;
+  const dim2=daysInMonth(py,pm+1);
+  return d2s(new Date(py,pm,Math.min(day,dim2)));
+}
+/* 距离下一个还款日还有几天（含今天为 0） */
+function daysToDue(day){
+  const td=today(),d=s2d(td);
+  const y=d.getFullYear(),m=d.getMonth(),cur=d.getDate();
+  const dim=daysInMonth(y,m+1),t=Math.min(day,dim);
+  let target;
+  if(cur<=t) target=new Date(y,m,t);
+  else{
+    const nm=m+1, ny=nm>11?y+1:y, nmn=nm%12;
+    const dim2=daysInMonth(ny,nmn+1);
+    target=new Date(ny,nmn,Math.min(day,dim2));
+  }
+  return Math.round((target-s2d(td))/86400000);
+}
+/* 本账单周期内该卡的消费：上个账单日之后 → 今天 */
+function cardCycleSpent(a){
+  if(!a.statementDay) return null;
+  const since=lastStatementDate(a.statementDay);
+  let s=0;
+  for(const r of records){
+    if(r.accountId!==a.id||r.type!=='expense'||r.isAdjust) continue;
+    if(r.date>since) s+=Number(r.amount)||0;
+  }
+  return s;
+}
+function dayWord(n){
+  if(n===0) return '今天到期';
+  if(n===1) return '明天到期';
+  return `${n} 天后到期`;
+}
+/* 账户行里信用卡那两行小字 */
+function cardMetaHtml(a){
+  const used=cardUsed(a),lim=Number(a.limit)||0;
+  const parts=[];
+  if(lim>0){
+    const pct=Math.min(used/lim*100,100);
+    parts.push(`<div class="cc-bar"><div class="cc-fill" style="width:${pct}%;background:${pct>=90?'var(--red)':'var(--blue)'}"></div></div>
+      <div class="cc-txt">已用 ¥${money(used)} / ¥${money(lim)}　可用 ¥${money(lim-used)}</div>`);
+  }else{
+    parts.push(`<div class="cc-txt">已用 ¥${money(used)}（未设额度）</div>`);
+  }
+  const bits=[];
+  if(a.statementDay) bits.push(`账单日 ${a.statementDay} 日`);
+  if(a.dueDay){
+    const n=daysToDue(a.dueDay);
+    bits.push(`还款日 ${a.dueDay} 日<span class="cc-due${n<=3?' soon':''}">（${dayWord(n)}）</span>`);
+  }
+  if(bits.length) parts.push(`<div class="cc-txt">${bits.join(' · ')}</div>`);
+  return parts.join('');
+}
+
 /* ═══════════ 页面切换 ═══════════ */
 function go(p){
   document.querySelectorAll('.page').forEach(e=>e.classList.remove('active'));
@@ -173,6 +571,7 @@ function go(p){
   const btn=document.getElementById('n-'+p);
   if(btn) btn.classList.add('on');
   if(p==='stats') renderStats();
+  if(p==='home') renderBudgetStrip();
   if(p==='acct') renderAcctPage();
   if(p==='cats') renderCatManager();
   if(p==='more') document.getElementById('totalCount').textContent=records.length;
@@ -466,6 +865,7 @@ function render(){
   sel.innerHTML='<option value="">全部</option>'+months.map(m=>`<option value="${m}">${m}</option>`).join('');
   sel.value=months.includes(cur)?cur:'';
 
+  renderBudgetStrip();
   const box=document.getElementById('list');
   if(!list.length){box.innerHTML='<div class="empty">暂无记录，点底部 ＋ 记一笔</div>';return}
   const byDate={};list.forEach(r=>{(byDate[r.date]=byDate[r.date]||[]).push(r)});
@@ -526,6 +926,8 @@ document.addEventListener('click',e=>{
 
 /* ═══════════ 统计 ═══════════ */
 function renderStats(){
+  renderBudgetStats();
+  renderCcStats();
   const monthly={},cats={};
   records.forEach(r=>{
     const m=(r.date||'').slice(0,7);
@@ -549,11 +951,80 @@ function renderStats(){
        <div class="track"><div class="fill" style="width:${v/total*100}%"></div></div></div>`).join('')
     : '<div class="empty">暂无数据</div>';
 }
+/* ═══════════ 统计页：预算执行 ═══════════ */
+function renderBudgetStats(){
+  const el=document.getElementById('budgetStats');
+  if(!el) return;
+  const m=activeMonth();
+  const b=budgetSummary(m);
+  const rows=[];
+  if(b.has){
+    rows.push(`<div class="bexec${b.over?' over':''}">
+      <div class="be-top"><span>总预算</span><span>¥${money(b.spent)} / ¥${money(b.total)}</span></div>
+      <div class="bs-track"><div class="bs-fill" style="width:${b.pct}%"></div></div>
+      <div class="be-foot">
+        <span>${b.over?`超支 ¥${money(-b.remain)}`:`还剩 ¥${money(b.remain)}`}</span>
+        <span>${b.daysRemain>0?`还剩 ${b.daysRemain} 天 · 日均 ¥${money(b.daily)}`:'本月已结束'}</span>
+      </div>
+    </div>`);
+  }
+  // 分类预算
+  const cats=Object.keys(budget.cats);
+  if(cats.length){
+    const list=cats.map(name=>{
+      const cap=Number(budget.cats[name])||0;
+      const used=monthSpent(m,name);
+      return {name,cap,used};
+    }).filter(x=>x.cap>0).sort((a,b2)=>(b2.used/b2.cap)-(a.used/a.cap));
+    rows.push('<div class="be-cats">'+list.map(x=>{
+      const pct=Math.min(x.used/x.cap*100,100),over=x.used>x.cap;
+      return `<div class="bar-item">
+        <div class="l"><span>${iconOf(x.name)} ${esc(x.name)}</span>
+          <span style="color:${over?'var(--red)':'inherit'}">¥${money(x.used)} / ¥${money(x.cap)}</span></div>
+        <div class="track"><div class="fill" style="width:${pct}%;background:${over?'var(--red)':'var(--blue)'}"></div></div>
+      </div>`;
+    }).join('')+'</div>');
+  }
+  if(!rows.length){
+    el.innerHTML='<div class="empty">还没设预算<button class="btn ghost" onclick="openBudgetSheet()">去设置</button></div>';
+    return;
+  }
+  el.innerHTML=rows.join('');
+}
+
+/* ═══════════ 统计页：信用卡 ═══════════ */
+function renderCcStats(){
+  const card=document.getElementById('ccStatCard');
+  const el=document.getElementById('ccStats');
+  if(!card||!el) return;
+  const cards=accounts.filter(a=>isCredit(a)&&acctBalance(a.id)<0);
+  if(!cards.length){card.style.display='none';return}
+  card.style.display='block';
+  el.innerHTML=cards.map(a=>{
+    const used=cardUsed(a),lim=Number(a.limit)||0;
+    const cycle=cardCycleSpent(a);
+    const n=a.dueDay?daysToDue(a.dueDay):null;
+    const bits=[];
+    bits.push(`<div class="row"><span>${esc(a.name)}</span><b>待还 ¥${money(used)}</b></div>`);
+    if(lim>0) bits.push(`<div class="bar-item" style="padding:6px 0"><div class="track"><div class="fill" style="width:${Math.min(used/lim*100,100)}%;background:${used/lim>=0.9?'var(--red)':'var(--blue)'}"></div></div></div><div class="row" style="font-size:11px;color:var(--muted)"><span>额度 ¥${money(lim)}</span><span>可用 ¥${money(lim-used)}</span></div>`);
+    if(cycle!==null) bits.push(`<div class="row" style="font-size:12px;color:var(--muted)"><span>本周期消费</span><span>¥${money(cycle)}</span></div>`);
+    if(n!==null) bits.push(`<div class="row" style="font-size:12px;color:${n<=3?'var(--red)':'var(--muted)'}"><span>还款日 ${a.dueDay} 日</span><span>${dayWord(n)}</span></div>`);
+    return `<div class="cc-stat">${bits.join('')}</div>`;
+  }).join('');
+}
+
 
 /* ═══════════ 账户页 ═══════════ */
 function renderAcctPage(){
   const net=accounts.reduce((s,a)=>s+acctBalance(a.id),0);
   document.getElementById('netWorth').textContent='¥'+money(net);
+  const ccEl=document.getElementById('ccSummary');
+  if(ccEl){
+    const cards=accounts.filter(isCredit);
+    const debt=cards.reduce((s,a)=>s+cardUsed(a),0);
+    ccEl.innerHTML=(cards.length&&debt>0)?`信用卡待还 <b>¥${money(debt)}</b>`:'';
+    ccEl.style.display=(cards.length&&debt>0)?'block':'none';
+  }
   document.getElementById('manageBtn').textContent=manageMode?'完成':'管理';
   document.getElementById('addAcctBtn').style.display=manageMode?'flex':'none';
   document.getElementById('addGroupBtn').style.display=manageMode?'flex':'none';
@@ -566,9 +1037,14 @@ function renderAcctPage(){
     const sum=list.reduce((s,a)=>s+acctBalance(a.id),0);
     const rows=list.length?list.map(a=>{
       const bal=acctBalance(a.id);
-      return `<div class="acct-row">
+      const cc=isCredit(a);
+      const sub=cc?cardMetaHtml(a):(manageMode?'点击编辑':'余额');
+      return `<div class="acct-row${cc?' cc':''}">
         <div class="ai" style="background:${a.color||'#4A90D9'}">${a.icon||'💳'}</div>
-        <div class="an"><div class="t">${esc(a.name)}</div><div class="s">${manageMode?'点击编辑':'余额'}</div></div>
+        <div class="an">
+          <div class="t">${esc(a.name)}${cc?'<span class="cc-tag">信用卡</span>':''}</div>
+          <div class="s">${sub}</div>
+        </div>
         <div class="av" style="color:${bal<0?'var(--red)':'inherit'}">${money(bal)}</div>
         ${manageMode?`<div class="vedit" onclick="event.stopPropagation();openEditAcct('${a.id}')">✎</div>`:''}
       </div>`;
@@ -641,7 +1117,11 @@ function deleteGroup(id){
   const inside=accounts.filter(a=>a.groupId===id);
   if(inside.length){
     if(!confirm(`分组「${g.name}」里还有 ${inside.length} 个账户，一起删除吗？`))return;
-    inside.forEach(a=>{records.forEach(r=>{if(r.accountId===a.id)r.accountId=''})});
+    const dead=new Set(inside.map(a=>a.id));
+    inside.forEach(a=>{
+      records.forEach(r=>{if(r.accountId===a.id)r.accountId=''});
+      dropRecurRefs(x=>x.accountId===a.id,{accountId:''});
+    });
     accounts=accounts.filter(a=>a.groupId!==id);
   }else{
     if(!confirm(`删除分组「${g.name}」？`))return;
@@ -655,18 +1135,59 @@ const COLORS=['#4A90D9','#C0392B','#2E6FD9','#3DBE7A','#E67E22','#8E44AD','#16A0
 const ACCT_ICONS=['💳','🏦','💵','💚','🔵','🟠','🟣','⚫'];
 function acctFormHtml(a,gsOpts){
   const cur=a||{};
+  const CC_DAYS=Array.from({length:31},(_,i)=>i+1);
   const colorChips=COLORS.map(c=>`<div class="chip${c===cur.color?' on':''}" data-color="${c}" onclick="pickColor(this)" style="background:${c};width:34px;height:34px;padding:0;border-radius:50%"></div>`).join('');
   const iconChips=ACCT_ICONS.map(i=>`<div class="chip${i===cur.icon?' on':''}" data-icon="${i}" onclick="pickIcon(this)">${i}</div>`).join('');
   return `
     <div style="padding:16px">
-      <input class="finput" id="eaName" value="${cur.name?esc(cur.name):''}" placeholder="账户名称，如：招商银行信用卡">
-      <input class="finput" id="eaInit" type="number" inputmode="decimal" value="${cur.initial||0}" placeholder="初始余额（可选，默认 0）">
+      <input class="finput" id="eaName" maxlength="20" value="${cur.name?esc(cur.name):''}" placeholder="账户名称，如：招商银行信用卡">
+      <div class="finput-lbl" id="eaInitLbl" style="margin-top:0">${cur.kind==='credit'?'初始已用额度':'初始余额'}</div>
+      <input class="finput" id="eaInit" type="number" inputmode="decimal" value="${initDisplay(cur)}" placeholder="${cur.kind==='credit'?'已经欠了多少，填正数（可选）':'初始余额（可选，默认 0）'}">
       <select class="finput" id="eaGroup">${gsOpts}</select>
       <div style="font-size:12px;color:#9aa0aa;margin:4px 0 8px">图标</div>
       <div class="chipwrap" style="padding:0 0 10px">${iconChips}</div>
       <div style="font-size:12px;color:#9aa0aa;margin:4px 0 8px">颜色</div>
       <div class="chipwrap" style="padding:0 0 14px">${colorChips}</div>
+      <div class="cc-sec">
+        <label class="cc-chk">
+          <input type="checkbox" id="eaKind"${cur.kind==='credit'?' checked':''} onchange="toggleCcFields()">
+          <span>这是信用卡</span>
+        </label>
+        <div id="ccFields" style="display:${cur.kind==='credit'?'block':'none'}">
+          <div class="finput-lbl">额度</div>
+          <input class="finput" id="eaLimit" type="number" inputmode="decimal"
+                 value="${cur.limit||''}" placeholder="如 20000">
+          <div class="finput-lbl">账单日 / 还款日</div>
+          <div class="cc-days">
+            <select class="finput" id="eaStmt">
+              <option value="">账单日</option>
+              ${CC_DAYS.map(d=>`<option value="${d}"${d===cur.statementDay?' selected':''}>${d} 日</option>`).join('')}
+            </select>
+            <select class="finput" id="eaDue">
+              <option value="">还款日</option>
+              ${CC_DAYS.map(d=>`<option value="${d}"${d===cur.dueDay?' selected':''}>${d} 日</option>`).join('')}
+            </select>
+          </div>
+          <div class="cc-hint">最上面那个「初始已用额度」填你现在欠了多少（正数），存进去会自动算成待还。</div>
+        </div>
+      </div>
     </div>`;
+}
+/* 初始值在存储里是余额（信用卡为负），但界面上「初始已用额度」填的是正数。
+   不做这个换算，编辑信用卡时会看到一个 -1500，跟旁边的提示自相矛盾。 */
+function initDisplay(a){
+  const v=Number(a&&a.initial)||0;
+  return (a&&a.kind==='credit')?Math.abs(v):v;
+}
+/* 勾上「这是信用卡」后，最上面那个数值框的含义变成「已用额度」（填正数），
+   标签和占位符要跟着变，否则用户不知道该框填欠款还是填余额。 */
+function toggleCcFields(){
+  const on=document.getElementById('eaKind').checked;
+  document.getElementById('ccFields').style.display=on?'block':'none';
+  const lbl=document.getElementById('eaInitLbl');
+  const inp=document.getElementById('eaInit');
+  if(lbl) lbl.textContent=on?'初始已用额度':'初始余额';
+  if(inp) inp.placeholder=on?'已经欠了多少，填正数（可选）':'初始余额（可选，默认 0）';
 }
 function openAddAcct(groupId){
   document.getElementById('editTitle').textContent='新建账户';
@@ -705,15 +1226,49 @@ function saveAcct(id){
   const groupId=document.getElementById('eaGroup').value;
   const colorEl=document.querySelector('#editBody .chip[data-color].on');
   const iconEl=document.querySelector('#editBody .chip[data-icon].on');
+  if(name.length>20){toast('账户名称最多 20 个字');return}
   const color=colorEl?colorEl.dataset.color:COLORS[0];
   const icon=iconEl?iconEl.dataset.icon:'💳';
+  const kindEl=document.getElementById('eaKind');
+  const kind=kindEl&&kindEl.checked?'credit':'';
+  const limit=Number((document.getElementById('eaLimit')||{}).value)||0;
+  const stmtEl=document.getElementById('eaStmt');
+  const dueEl=document.getElementById('eaDue');
+  const statementDay=stmtEl?(Number(stmtEl.value)||0):0;
+  const dueDay=dueEl?(Number(dueEl.value)||0):0;
+  // 信用卡余额是负的（欠款）。界面上填正数「已用额度」，这里取负转成余额。
+  const initBal=kind?-(Math.abs(initial)):initial;
+  if(kind&&limit>0&&Math.abs(initial)>limit){
+    toast('已用额度比总额度还大，请检查');return;
+  }
   if(id){
     const a=acctById(id);
-    if(a){a.name=name;a.initial=initial;a.groupId=groupId;a.color=color;a.icon=icon}
+    if(a){
+      a.name=name;a.initial=initBal;a.groupId=groupId;a.color=color;a.icon=icon;
+      if(kind){a.kind='credit';a.limit=limit;a.statementDay=statementDay;a.dueDay=dueDay}
+      else{delete a.kind;delete a.limit;delete a.statementDay;delete a.dueDay}
+    }
   }else{
-    accounts.push({id:uid('a'),name,groupId,icon,color,initial});
+    const na={id:uid('a'),name,groupId,icon,color,initial:initBal};
+    if(kind){na.kind='credit';na.limit=limit;na.statementDay=statementDay;na.dueDay=dueDay}
+    accounts.push(na);
   }
   persistAccounts();closeEdit();renderAcctPage();toast('已保存');
+}
+/* 删除账户/分类时，周期账单里会残留指向它们的旧值。
+   不处理的话，下一期自动入账就会写出一笔找不到分类、或挂在已删账户上的记录。
+   patch 是「把命中的字段改成什么」，只改 patch 里点名的字段。 */
+function dropRecurRefs(match,patch){
+  if(!Array.isArray(recurs)||!recurs.length) return 0;
+  let n=0;
+  recurs.forEach(rc=>{
+    if(!rc||!match(rc)) return;
+    Object.assign(rc,patch);
+    if(patch.category!==undefined){rc.subCategory=''}
+    n++;
+  });
+  if(n) persistRecur();
+  return n;
 }
 function deleteAcct(id){
   const a=acctById(id);if(!a)return;
@@ -721,8 +1276,9 @@ function deleteAcct(id){
   const msg=n?`账户「${a.name}」有 ${n} 条记录引用它，删除后这些记录会变成"不使用账户"。继续？`:`删除账户「${a.name}」？`;
   if(!confirm(msg))return;
   records.forEach(r=>{if(r.accountId===id)r.accountId=''});
+  dropRecurRefs(a=>a.accountId===id,{accountId:''});
   accounts=accounts.filter(x=>x.id!==id);
-  persistRecords();persistAccounts();closeEdit();renderAcctPage();toast('已删除');
+  persistRecords();persistAccounts();persistRecur();closeEdit();renderAcctPage();toast('已删除');
 }
 
 /* ═══════════ 余额校正 ═══════════ */
@@ -887,12 +1443,20 @@ function deleteCat(i){
     : `删除分类「${c.name}」？`;
   if(!confirm(msg))return;
   list.splice(i,1);
+  const gone=c.name;
   if(used){
     ensureOtherCat(catTab);
     records.forEach(r=>{
-      if(r.category===c.name&&r.type===catTab){r.category='其他';r.subCategory=''}
+      if(r.category===gone&&r.type===catTab){r.category='其他';r.subCategory=''}
     });
     persistRecords();
+  }
+  // 周期账单同样会引用这个分类，不搬走的话下次生成会写出一个不存在的分类
+  dropRecurRefs(x=>x.category===gone&&(x.type||'expense')===catTab,
+                {category:ensureOtherCat(catTab).name,subCategory:''});
+  // 预算里针对该分类设的额度也要撤掉，否则统计页会挂一个空分类的进度条
+  if(budget.cats&&budget.cats[gone]!==undefined){
+    delete budget.cats[gone];persistBudget();
   }
   persistCats();
   if(cat===c.name) cat='';
@@ -903,7 +1467,7 @@ function deleteCat(i){
 
 /* ═══════════ 导入导出 ═══════════ */
 function exportJSON(){
-  const data={records,groups,accounts,cats:CATS,exportedAt:new Date().toISOString()};
+  const data={records,groups,accounts,cats:CATS,budget,recurs,exportedAt:new Date().toISOString()};
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
   a.download=`记账本_${new Date().toISOString().slice(0,10)}.json`;a.click();
@@ -955,12 +1519,21 @@ function importData(){
           if(data.cats&&Array.isArray(data.cats.expense)&&Array.isArray(data.cats.income)){
             CATS=data.cats;persistCats();
           }
+          if(data.budget&&typeof data.budget==='object'){
+            budget={total:Number(data.budget.total)||0,
+                    cats:(data.budget.cats&&typeof data.budget.cats==='object'&&!Array.isArray(data.budget.cats))?data.budget.cats:{}};
+            persistBudget();
+          }
+          if(Array.isArray(data.recurs)){
+            recurs=data.recurs.filter(r=>r&&typeof r==='object');
+            persistRecur();
+          }
           data.records.forEach(r=>{
             const amount=Number(r?.amount),date=parseDate(r?.date);
             if(date&&Number.isFinite(amount)&&amount>0&&(r.type==='income'||r.type==='expense')){
               records.push({id:uid('r'),type:r.type,amount:Math.round(amount*100)/100,category:String(r.category||'其他'),
                 subCategory:String(r.subCategory||''),accountId:String(r.accountId||''),
-                date,note:String(r.note||'')});
+                date,note:String(r.note||''),...(r.isAdjust?{isAdjust:true}:{})});
               added++;
             }
           });
@@ -970,7 +1543,7 @@ function importData(){
             if(date&&Number.isFinite(amount)&&amount>0&&(r.type==='income'||r.type==='expense')){
               records.push({id:uid('r'),type:r.type,amount:Math.round(amount*100)/100,category:String(r.category||'其他'),
                 subCategory:String(r.subCategory||''),accountId:String(r.accountId||''),
-                date,note:String(r.note||'')});
+                date,note:String(r.note||''),...(r.isAdjust?{isAdjust:true}:{})});
               added++;
             }
           });
@@ -1046,4 +1619,5 @@ if(/iPad|iPhone|iPod/.test(navigator.userAgent)&&!window.matchMedia('(display-mo
   document.getElementById('p-home').insertBefore(h,document.getElementById('list'));
 }
 renderCats();
+runRecurs();
 render();

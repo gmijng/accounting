@@ -23,6 +23,7 @@
     <div class="amount" id="balance">¥0.00</div>
     <div class="inout"><span class="i">收入<b id="sumIn">¥0</b></span><span class="e">支出<b id="sumOut">¥0</b></span></div>
   </div>
+  <div id="budgetStrip" class="bud-strip" style="display:none"></div>
   <div style="display:flex;gap:8px;margin:12px;padding:0 4px">
     <input id="kw" placeholder="搜索备注/分类/金额" oninput="render()" style="flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:13px;outline:none">
   </div>
@@ -33,6 +34,8 @@
 <div class="page" id="p-stats">
   <div class="hero" style="padding-bottom:20px"><div class="top"><span>统计</span><span>收支分析</span></div></div>
   <div class="card"><h2>月度收支</h2><div id="monthlyStats"></div></div>
+  <div class="card"><h2>预算执行</h2><div id="budgetStats"></div></div>
+  <div class="card" id="ccStatCard" style="display:none"><h2>信用卡</h2><div id="ccStats"></div></div>
   <div class="card"><h2>支出分类占比</h2><div id="catStats"></div></div>
 </div>
 
@@ -42,6 +45,7 @@
     <div class="top"><span>账户</span><span onclick="toggleAcctManage()" id="manageBtn" style="cursor:pointer">管理</span></div>
     <div class="big">净资产</div>
     <div class="amount" id="netWorth">¥0.00</div>
+    <div class="cc-sum" id="ccSummary" style="display:none"></div>
   </div>
   <div id="acctList"></div>
   <div class="acct-add" id="addAcctBtn" onclick="openAddAcct()" style="display:none">＋ 添加账户</div>
@@ -67,6 +71,16 @@
 <div class="page" id="p-more">
   <div class="hero" style="padding-bottom:20px"><div class="top"><span>更多</span><span>数据管理</span></div></div>
   <div class="hint">数据保存在这台手机的浏览器里，不会上传。清理浏览器数据前请先导出备份。</div>
+  <div class="more-card">
+    <b>月度预算</b><br>
+    设总预算和各分类预算，超支会标红<br>
+    <button class="btn ghost" onclick="openBudgetSheet()">设置预算</button>
+  </div>
+  <div class="more-card">
+    <b>周期记账</b><br>
+    房租、话费、订阅这类固定收支，到期自动记<br>
+    <button class="btn ghost" onclick="openRecurList()">管理周期账单</button>
+  </div>
   <div class="more-card">
     <b>分类管理</b><br>
     增删改分类与二级分类，可排序<br>
