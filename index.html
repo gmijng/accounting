@@ -491,7 +491,7 @@ function save(again){
   if(!amount||amount<=0||amount>99999999){toast('请输入有效金额');return}
   const rec={
     id:uid('r'),
-    type,amount,
+    type,amount:Math.round(amount*100)/100,
     category:cat||CAT_TREE[type][0].name,
     subCategory:sub||'',
     accountId:acctId||'',
@@ -582,8 +582,8 @@ function filtered(){
 }
 function render(){
   const list=filtered();
-  const inc=list.filter(r=>r.type==='income').reduce((s,r)=>s+r.amount,0);
-  const exp=list.filter(r=>r.type==='expense').reduce((s,r)=>s+r.amount,0);
+  const inc=list.filter(r=>r.type==='income').reduce((s,r)=>s+(Number(r.amount)||0),0);
+  const exp=list.filter(r=>r.type==='expense').reduce((s,r)=>s+(Number(r.amount)||0),0);
   document.getElementById('balance').textContent='¥'+(inc-exp).toFixed(2);
   document.getElementById('sumIn').textContent='¥'+inc.toFixed(0);
   document.getElementById('sumOut').textContent='¥'+exp.toFixed(0);
@@ -591,15 +591,15 @@ function render(){
   const months=[...new Set(records.map(r=>(r.date||'').slice(0,7)).filter(Boolean))].sort().reverse();
   const sel=document.getElementById('monthSel');const cur=sel.value;
   sel.innerHTML='<option value="">全部</option>'+months.map(m=>`<option value="${m}">${m}</option>`).join('');
-  sel.value=cur;
+  sel.value=months.includes(cur)?cur:'';
 
   const box=document.getElementById('list');
   if(!list.length){box.innerHTML='<div class="empty">暂无记录，点底部 ＋ 记一笔</div>';return}
   const groupsByDate={};list.forEach(r=>{(groupsByDate[r.date]=groupsByDate[r.date]||[]).push(r)});
   box.innerHTML=Object.keys(groupsByDate).sort().reverse().map(d=>{
     const arr=groupsByDate[d];
-    const din=arr.filter(r=>r.type==='income').reduce((s,r)=>s+r.amount,0);
-    const dout=arr.filter(r=>r.type==='expense').reduce((s,r)=>s+r.amount,0);
+    const din=arr.filter(r=>r.type==='income').reduce((s,r)=>s+(Number(r.amount)||0),0);
+    const dout=arr.filter(r=>r.type==='expense').reduce((s,r)=>s+(Number(r.amount)||0),0);
     return `<div class="card"><div class="day-head"><span>${esc(d)}</span><span>收 ${din.toFixed(0)} · 支 ${dout.toFixed(0)}</span></div>`+
       arr.map(r=>{
         const a=acctById(r.accountId);
@@ -917,7 +917,7 @@ function importData(){
           data.records.forEach(r=>{
             const amount=Number(r?.amount),date=parseDate(r?.date);
             if(date&&Number.isFinite(amount)&&amount>0&&(r.type==='income'||r.type==='expense')){
-              records.push({id:uid('r'),type:r.type,amount,category:String(r.category||'其他'),
+              records.push({id:uid('r'),type:r.type,amount:Math.round(amount*100)/100,category:String(r.category||'其他'),
                 subCategory:String(r.subCategory||''),accountId:String(r.accountId||''),
                 date,note:String(r.note||'')});
               added++;
@@ -927,7 +927,7 @@ function importData(){
           data.forEach(r=>{
             const amount=Number(r?.amount),date=parseDate(r?.date);
             if(date&&Number.isFinite(amount)&&amount>0&&(r.type==='income'||r.type==='expense')){
-              records.push({id:uid('r'),type:r.type,amount,category:String(r.category||'其他'),
+              records.push({id:uid('r'),type:r.type,amount:Math.round(amount*100)/100,category:String(r.category||'其他'),
                 subCategory:String(r.subCategory||''),accountId:String(r.accountId||''),
                 date,note:String(r.note||'')});
               added++;
@@ -956,7 +956,7 @@ function importData(){
         // 按账户名匹配已有账户
         const acctName=get(iAcct);
         const matched=accounts.find(a=>a.name===acctName||a.name.includes(acctName));
-        records.push({id:uid('r'),type:t,amount:amt,category:get(iCat)||'其他',
+        records.push({id:uid('r'),type:t,amount:Math.round(amt*100)/100,category:get(iCat)||'其他',
           subCategory:get(iSub)||'',accountId:matched?matched.id:'',
           date,note:get(iNote)});
         added++;
