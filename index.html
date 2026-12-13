@@ -366,8 +366,8 @@ let manageMode=false;
 
 /* ═══════════ 基础工具 ═══════════ */
 function toast(s){const t=document.getElementById('toast');t.textContent=s;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1800)}
-function persistRecords(){localStorage.setItem(KEY,JSON.stringify(records))}
-function persistAccounts(){localStorage.setItem(KEY_ACC,JSON.stringify(accounts));localStorage.setItem(KEY_GRP,JSON.stringify(groups))}
+function persistRecords(){localStorage.setItem(KEY,JSON.stringify(records));invalidateAcctBalCache();}
+function persistAccounts(){localStorage.setItem(KEY_ACC,JSON.stringify(accounts));localStorage.setItem(KEY_GRP,JSON.stringify(groups));invalidateAcctBalCache();}
 function persistUI(){localStorage.setItem(KEY_UI,JSON.stringify(ui))}
 function uid(p){return (p||'id')+'_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
 function money(n){
@@ -379,15 +379,21 @@ function money(n){
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
 /* ═══════════ 账户余额（由初始值 + 流水动态计算） ═══════════ */
-function acctBalance(id){
-  const a=accounts.find(x=>x.id===id);
-  if(!a) return 0;
-  let bal=Number(a.initial)||0;
+let _acctBalCache=null,_acctBalDirty=true;
+function invalidateAcctBalCache(){_acctBalDirty=true;}
+function buildAcctBalCache(){
+  const m={};
+  accounts.forEach(a=>{m[a.id]=Number(a.initial)||0;});
   records.forEach(r=>{
-    if(r.accountId!==id) return;
-    bal += (r.type==='income'?1:-1)*Number(r.amount||0);
+    if(r.accountId&&m[r.accountId]!==undefined){
+      m[r.accountId]+=(r.type==='income'?1:-1)*Number(r.amount||0);
+    }
   });
-  return bal;
+  _acctBalCache=m;_acctBalDirty=false;
+}
+function acctBalance(id){
+  if(_acctBalDirty) buildAcctBalCache();
+  return _acctBalCache[id]||0;
 }
 function acctById(id){return accounts.find(a=>a.id===id)||null}
 function groupById(id){return groups.find(g=>g.id===id)||null}
@@ -569,7 +575,7 @@ function filtered(){
   let list=records;
   if(m)list=list.filter(r=>(r.date||'').startsWith(m));
   if(kw)list=list.filter(r=>{
-    const hay=[r.note,r.category,r.subCategory,r.payment].filter(Boolean).join(' ');
+    const hay=[r.note,r.category,r.subCategory].filter(Boolean).join(' ');
     return hay.includes(kw);
   });
   return list;
@@ -823,11 +829,11 @@ function openEditAcct(id){
   openEdit();
 }
 function pickColor(el){
-  el.parentNode.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
+  el.parentNode.querySelectorAll('.chip[data-color]').forEach(x=>x.classList.remove('on'));
   el.classList.add('on');
 }
 function pickIcon(el){
-  el.parentNode.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
+  el.parentNode.querySelectorAll('.chip[data-icon]').forEach(x=>x.classList.remove('on'));
   el.classList.add('on');
 }
 function saveAcct(id){
