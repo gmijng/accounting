@@ -488,7 +488,7 @@ function updateAcctLabel(){
 
 function save(again){
   const amount=parseFloat(document.getElementById('fAmount').value);
-  if(!amount||amount<=0){toast('请输入金额');return}
+  if(!amount||amount<=0||amount>99999999){toast('请输入有效金额');return}
   const rec={
     id:uid('r'),
     type,amount,
@@ -841,8 +841,8 @@ function saveAcct(id){
   if(!name){toast('请输入账户名称');return}
   const initial=Number(document.getElementById('eaInit').value)||0;
   const groupId=document.getElementById('eaGroup').value;
-  const colorEl=document.querySelector('#editBody .chipwrap .chip.on[data-color]');
-  const iconEl=document.querySelector('#editBody .chipwrap .chip.on[data-icon]');
+  const colorEl=document.querySelector('#editBody .chip[data-color].on');
+  const iconEl=document.querySelector('#editBody .chip[data-icon].on');
   const color=colorEl?colorEl.dataset.color:COLORS[0];
   const icon=iconEl?iconEl.dataset.icon:'💳';
   if(id){
@@ -962,6 +962,13 @@ function importData(){
         added++;
       }
     }
+    // 去重：基于 date+amount+category+note 组合
+    const seen=new Set();
+    records=records.filter(r=>{
+      const key=r.date+'|'+r.amount+'|'+r.category+'|'+(r.note||'');
+      if(seen.has(key)) return false;
+      seen.add(key); return true;
+    });
     persistRecords();persistAccounts();render();toast('导入 '+added+' 条');
     document.getElementById('importFile').value='';
   };
