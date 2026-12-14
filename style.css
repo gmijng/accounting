@@ -4,7 +4,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .page{display:none} .page.active{display:block}
 
 /* 顶部蓝色头 */
-.hero{background:linear-gradient(135deg,#4A90D9,#3a7fc9);color:#fff;padding:20px 18px 44px;border-radius:0 0 20px 20px;position:relative}
+.hero{background:linear-gradient(135deg,#4A90D9,#3a7fc9);color:#fff;padding:calc(20px + env(safe-area-inset-top, 0px)) 18px 44px;border-radius:0 0 20px 20px;position:relative}
 .hero .top{display:flex;justify-content:space-between;align-items:center;font-size:13px;opacity:.9}
 .hero .top .month-sel{background:rgba(255,255,255,.18);padding:5px 12px;border-radius:16px;border:none;color:#fff;font-size:13px}
 .hero .top .month-sel option{color:#333}
