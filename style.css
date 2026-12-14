@@ -141,6 +141,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .nav{position:fixed;bottom:0;left:0;right:0;height:calc(64px + env(safe-area-inset-bottom, 0px));padding-bottom:env(safe-area-inset-bottom, 0px);background:#fff;border-top:1px solid var(--line);display:flex;z-index:10}
 .nav button{flex:1;min-width:0;min-height:64px;background:none;border:none;color:var(--muted);font-size:12px;line-height:1.2;padding:6px 2px 4px}
 .nav button.on{color:var(--blue)}
+.nav button.primary-action{color:var(--blue);font-size:13px;font-weight:700}
 .nav button .ni{display:flex;align-items:center;justify-content:center;height:22px;margin:0 auto 3px}
 .nav-icon{display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .nav .ni.add{width:46px;height:46px;line-height:46px;border-radius:50%;background:var(--blue);color:#fff;font-size:30px;margin:-16px auto 2px;box-shadow:0 4px 10px rgba(74,144,217,.4)}
