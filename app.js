@@ -775,16 +775,23 @@ function save(again){
     date,
     note:document.getElementById('fNote').value
   };
+  const nextRecords=records.slice();
   if(editingId){
-    const i=records.findIndex(r=>r.id===editingId);
-    if(i>=0) records[i]=Object.assign(records[i],rec,{id:editingId});
+    const i=nextRecords.findIndex(r=>r.id===editingId);
+    if(i<0){toast('这条记录已不存在，请刷新后重试');return}
+    nextRecords[i]=Object.assign({},nextRecords[i],rec,{id:editingId});
+  }else{
+    nextRecords.push(rec);
+  }
+  // 先确认写入成功，再更新内存状态或提示保存成功。
+  if(!safeWrite(KEY,JSON.stringify(nextRecords))) return;
+  records=nextRecords;
+  invalidateAcctBalCache();
+  if(editingId){
     editingId=null;
     document.getElementById('sheetTitle').textContent='记一笔';
-  }else{
-    records.push(rec);
   }
   if(acctId){ui.lastAccountId=acctId;persistUI()}
-  persistRecords();
   if(again){
     // 再记一笔：保留分类和账户，只清金额和备注
     loadAmt('');
