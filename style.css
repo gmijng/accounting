@@ -1,10 +1,10 @@
 *{margin:0;padding:0;box-sizing:border-box}
-:root{--blue:#4A90D9;--blue-d:#357ABD;--red:#E45A5A;--green:#3DBE7A;--bg:#F2F4F7;--card:#fff;--text:#2b2b2b;--muted:#9aa0aa;--line:#eef0f3}
-body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:15px;padding-bottom:64px;-webkit-tap-highlight-color:transparent}
+:root{--blue:#4A90D9;--blue-d:#357ABD;--red:#E45A5A;--green:#3DBE7A;--bg:#F2F4F7;--card:#fff;--text:#2b2b2b;--muted:#68717d;--line:#eef0f3}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:15px;padding-bottom:calc(64px + env(safe-area-inset-bottom, 0px));-webkit-tap-highlight-color:transparent}
 .page{display:none} .page.active{display:block}
 
 /* 顶部蓝色头 */
-.hero{background:linear-gradient(135deg,#4A90D9,#3a7fc9);color:#fff;padding:20px 18px 44px;border-radius:0 0 20px 20px;position:relative}
+.hero{background:linear-gradient(135deg,#4A90D9,#3a7fc9);color:#fff;padding:calc(20px + env(safe-area-inset-top, 0px)) 18px 44px;border-radius:0 0 20px 20px;position:relative}
 .hero .top{display:flex;justify-content:space-between;align-items:center;font-size:13px;opacity:.9}
 .hero .top .month-sel{background:rgba(255,255,255,.18);padding:5px 12px;border-radius:16px;border:none;color:#fff;font-size:13px}
 .hero .top .month-sel option{color:#333}
@@ -138,11 +138,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .chip.on{background:var(--blue);color:#fff}
 
 /* 底部导航 */
-.nav{position:fixed;bottom:0;left:0;right:0;height:64px;background:#fff;border-top:1px solid var(--line);display:flex;z-index:10}
-.nav button{flex:1;background:none;border:none;color:var(--muted);font-size:11px;padding:8px 0}
+.nav{position:fixed;bottom:0;left:0;right:0;height:calc(64px + env(safe-area-inset-bottom, 0px));padding-bottom:env(safe-area-inset-bottom, 0px);background:#fff;border-top:1px solid var(--line);display:flex;z-index:10}
+.nav button{flex:1;min-width:0;min-height:64px;background:none;border:none;color:var(--muted);font-size:12px;line-height:1.2;padding:6px 2px 4px}
 .nav button.on{color:var(--blue)}
-.nav button .ni{display:block;font-size:22px;margin-bottom:2px}
-.nav .add .ni{width:46px;height:46px;line-height:46px;border-radius:50%;background:var(--blue);color:#fff;font-size:30px;margin:-16px auto 2px;box-shadow:0 4px 10px rgba(74,144,217,.4)}
+.nav button .ni{display:flex;align-items:center;justify-content:center;height:22px;margin:0 auto 3px}
+.nav-icon{display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav .ni.add{width:46px;height:46px;line-height:46px;border-radius:50%;background:var(--blue);color:#fff;font-size:30px;margin:-16px auto 2px;box-shadow:0 4px 10px rgba(74,144,217,.4)}
 
 /* 更多页 */
 .more-card{background:#fff;border-radius:14px;margin:12px;padding:16px;font-size:14px;line-height:1.9}
@@ -199,7 +200,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .mg-row .mn{flex:1;min-width:0}
 .mg-row .mn .t{font-size:14px;font-weight:500}
 .mg-row .mn .s{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mg-row .mbtn{width:28px;height:28px;border-radius:8px;background:#f7f9fb;display:flex;align-items:center;justify-content:center;font-size:13px;color:#8a9099;flex-shrink:0;cursor:pointer}
+.mg-row .mbtn{width:36px;height:36px;border-radius:8px;background:#f7f9fb;display:flex;align-items:center;justify-content:center;font-size:13px;color:#8a9099;flex-shrink:0;cursor:pointer}
 .mg-row .mbtn.off{opacity:.3;pointer-events:none}
 .mg-row .mbtn.danger{color:var(--red)}
 .mg-add{margin:12px;padding:13px;border:1px dashed #cfe2f7;border-radius:12px;background:#fff;color:var(--blue);font-size:14px;text-align:center;cursor:pointer}
@@ -310,7 +311,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .rc-pause{font-size:10px;background:#f2f4f7;color:var(--muted);padding:1px 6px;border-radius:8px;margin-left:6px;font-weight:400}
 .rc-a{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .rc-btns{display:flex;gap:4px;flex-shrink:0}
-.rc-b{width:26px;height:26px;border-radius:7px;background:#f7f9fb;display:flex;align-items:center;justify-content:center;font-size:12px;color:#8a9099;cursor:pointer}
+.rc-b{width:40px;height:40px;border-radius:7px;background:#f7f9fb;display:flex;align-items:center;justify-content:center;font-size:12px;color:#8a9099;cursor:pointer}
 .rc-b.danger{color:var(--red)}
 .rc-note{font-size:11px;color:var(--muted);padding:0 22px 4px;line-height:1.6}
 .rf-lbl{font-size:12px;color:#777;margin:0 0 6px}
@@ -335,3 +336,10 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .cc-stat{background:#fafbfc;border-radius:12px;padding:13px;margin-bottom:10px}
 .cc-stat:last-child{margin-bottom:0}
 .cc-stat .row{display:flex;justify-content:space-between;font-size:13px;padding:3px 0}
+
+
+/* 手机日常使用：更易看清的输入文字与焦点提示 */
+@media (max-width:600px){
+  #kw,.note-row input,.finput,.fields .row input,.fields .row select{font-size:16px}
+}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
