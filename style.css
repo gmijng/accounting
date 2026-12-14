@@ -143,7 +143,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .nav button.on{color:var(--blue)}
 .nav button .ni{display:flex;align-items:center;justify-content:center;height:22px;margin:0 auto 3px}
 .nav-icon{display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.nav .add .ni{width:46px;height:46px;line-height:46px;border-radius:50%;background:var(--blue);color:#fff;font-size:30px;margin:-16px auto 2px;box-shadow:0 4px 10px rgba(74,144,217,.4)}
+.nav .ni.add{width:46px;height:46px;line-height:46px;border-radius:50%;background:var(--blue);color:#fff;font-size:30px;margin:-16px auto 2px;box-shadow:0 4px 10px rgba(74,144,217,.4)}
 
 /* 更多页 */
 .more-card{background:#fff;border-radius:14px;margin:12px;padding:16px;font-size:14px;line-height:1.9}
