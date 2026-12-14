@@ -153,7 +153,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei
 .empty .btn.ghost{display:inline-block;width:auto;background:#f2f4f7;color:var(--text);border:none;
   padding:8px 16px;border-radius:9px;font-size:13px;margin:0 0 0 8px;vertical-align:middle;cursor:pointer}
 .empty .btn.ghost:active{background:#e8ecf1}
-.more-card .btn.danger{background:#e45a5a}
+.more-card .btn.danger{display:inline-block;width:auto;background:#e45a5a;padding:8px 12px;margin-top:8px;border-radius:8px;font-size:13px}
 .more-card .btn.ghost{background:#f2f4f7;color:var(--text)}
 .more-card input[type=file]{width:100%;font-size:12px;margin:8px 0}
 .toast{position:fixed;top:20px;left:50%;transform:translateX(-50%) translateY(-20px);background:rgba(0,0,0,.8);color:#fff;padding:10px 20px;border-radius:20px;font-size:13px;z-index:30;opacity:0;transition:.2s;pointer-events:none}
